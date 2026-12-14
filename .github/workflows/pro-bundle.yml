@@ -5,7 +5,7 @@ name: pro-bundle
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/pro-bundle.yml"]   # a change to this file rebuilds the bundles right away
+    paths: [".github/workflows/pro-bundle.yml"]   # a change to this file rebuilds the bundles right away (used 2026-12-14)
   schedule:
     - cron: "17 0 * * *"
     - cron: "15 11 * * *"   # 14:15 Europe/Istanbul: score tomorrow's forecast as soon as EPİAŞ publishes tomorrow's PTF (~14:00)
