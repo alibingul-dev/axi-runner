@@ -1,0 +1,60 @@
+name: tr-outlook-daily
+
+# Price Outlook Lab daily run (2026-12-14): EPİAŞ hourly PTF up to yesterday (Europe/Istanbul), then
+# a month-end run when a month has closed, otherwise a daily run with the current month's actual hours.
+# Writes axi-epias-data/pro/tr-outlook/**; the push wakes pro-bundle through the watcher (pro/**),
+# which seals the runs into power-analytics/custom.bundle.json. Idempotent: a second run commits nothing.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/tr-outlook-daily.yml"]   # first run right after this file lands
+  schedule:
+    - cron: "41 21 * * *"   # 00:41 Europe/Istanbul
+    - cron: "52 23 * * *"   # 02:52 Europe/Istanbul: fallback (GitHub cron runs late)
+  workflow_dispatch:
+    inputs:
+      via:
+        description: "watcher"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tr-outlook-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: alibingul-dev/axi-epias-data
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: pip install -q eptr2 pandas
+
+      - name: Fetch history and build runs
+        env:
+          EPIAS_USERNAME: ${{ secrets.EPIAS_USERNAME }}
+          EPIAS_PASSWORD: ${{ secrets.EPIAS_PASSWORD }}
+        run: |
+          python pro/tr-outlook/engine/fetch_history.py
+          python pro/tr-outlook/engine/fetch_tariff.py
+          python pro/tr-outlook/engine/daily.py | tee "$RUNNER_TEMP/daily.txt"
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add pro/tr-outlook
+          if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+          git commit -q -m "tr-outlook daily: $(tail -1 "$RUNNER_TEMP/daily.txt" | cut -c1-160)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
