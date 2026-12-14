@@ -3,6 +3,9 @@ name: pro-bundle
 # Encrypts the full history for Pro codes and pushes power-analytics/pro.bundle.json.
 # Runs daily (refreshes BESS prices from EPİAŞ, rotates the content key so removed or expired codes stop working) and whenever the inputs change.
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/pro-bundle.yml"]   # a change to this file rebuilds the bundles right away
   schedule:
     - cron: "17 0 * * *"
     - cron: "15 11 * * *"   # 14:15 Europe/Istanbul: score tomorrow's forecast as soon as EPİAŞ publishes tomorrow's PTF (~14:00)
