@@ -68,6 +68,10 @@ jobs:
           else
             git clone --depth 1 "https://github.com/alibingul-dev/power-analytics.git" "$SITE"
           fi
+          # pa-media (15 Dec 2026): mp4/jpg live in alibingul-dev/pa-media (own Pages site); power-analytics keeps media/index.json only.
+          PAM="$RUNNER_TEMP/pam"
+          [ -d "$PAM/.git" ] || git clone -q --depth 1 "https://${SITE_TOKEN:+x-access-token:${SITE_TOKEN}@}github.com/alibingul-dev/pa-media.git" "$PAM"
+          mkdir -p "$SITE/media" && { cp -n "$PAM"/media/*.mp4 "$PAM"/media/*.jpg "$SITE/media/" 2>/dev/null || true; }
 
       - name: Build feed
         run: python scripts/build_site_feed.py . "$RUNNER_TEMP/site" 15
@@ -75,6 +79,9 @@ jobs:
       - name: Push to site
         if: env.SITE_TOKEN != ''
         run: |
+          PAM="$RUNNER_TEMP/pam"; SITE="${SITE:-$RUNNER_TEMP/site}"
+          cp -n "$SITE"/media/*.mp4 "$SITE"/media/*.jpg "$PAM/media/" 2>/dev/null || true
+          ( cd "$PAM" && git config user.name "github-actions[bot]" && git config user.email "github-actions[bot]@users.noreply.github.com" && git add media && if git diff --staged --quiet; then echo "pa-media unchanged"; else git commit -q -m "media: clips from axi-epias-data" && for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done; fi )
           cd "$RUNNER_TEMP/site"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
