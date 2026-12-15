@@ -55,6 +55,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add media/gb-outlook-$D.json gboutlook/$D 2>/dev/null || true
           git add media/gb-outlook-$D.gif media/gb-outlook-${D}_p1.png media/gb-outlook-${D}_p2.png 2>/dev/null || true
+          git add media/gb-outlook-$D-tr.gif 2>/dev/null || true
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           A=$(python -c "import json;print(json.load(open('media/gb-outlook-$D.json'))['attempt'])")
           git commit -m "media gb-outlook-$D.gif attempt $A (gb-outlook-gif action)"
