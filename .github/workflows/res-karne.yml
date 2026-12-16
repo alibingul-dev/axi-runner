@@ -99,8 +99,7 @@ jobs:
           command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
           PAM="$RUNNER_TEMP/pam"; SITE="$RUNNER_TEMP/site"
           git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
-          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/power-analytics-test.git" "$SITE"
-          mkdir -p "$PAM/media" "$SITE/res"
+          mkdir -p "$PAM/media" "$PAM/res"
           for L in "" "-tr"; do
             G="media/res-$D$L.gif"; M="$PAM/media/res-$D$L.mp4"; J="$PAM/media/res-$D$L.jpg"
             ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset slow "$M"
@@ -108,13 +107,17 @@ jobs:
             AT=$(python3 -c "print(max(0.0, float('$DUR') - 7.5))")   # poster = the scorecard page (the source page is the last 5 s)
             ffmpeg -loglevel error -y -ss "$AT" -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$J"
           done
-          python3 scripts/res_site_json.py "$D" "$SITE/res"
-          ( cd "$PAM" && git add media && if git diff --staged --quiet; then echo "pa-media unchanged"; else
+          python3 scripts/res_site_json.py "$D" "$PAM/res"   # the test site reads pa-media/res/ (same origin)
+          ( cd "$PAM" && git add media res && if git diff --staged --quiet; then echo "pa-media unchanged"; else
               git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: res-karne $D" &&
               for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done; fi )
-          ( cd "$SITE" && git add res && if git diff --staged --quiet; then echo "site unchanged"; else
-              git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res: wind imbalance scorecard $D" &&
-              for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done; fi )
+          git -C "$PAM" fetch -q origin main && git -C "$PAM" diff --quiet HEAD origin/main -- res media/res-$D.mp4 || { echo "::error::pa-media push did not land"; exit 1; }
+          # optional mirror of the JSON inside the test site repo; SITE_TOKEN has no write access there yet (403, 16 Dec 2026)
+          if git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/power-analytics-test.git" "$SITE" 2>/dev/null; then
+            mkdir -p "$SITE/res" && cp "$PAM"/res/*.json "$SITE/res/" && ( cd "$SITE" && git add res && { git diff --staged --quiet || {
+              git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res: wind imbalance scorecard $D" && git push -q origin HEAD:main; } } ) \
+              || echo "::warning::JSON mirror to power-analytics-test not pushed (token has no write access)"
+          else echo "::warning::power-analytics-test not reachable with SITE_TOKEN; JSON lives in pa-media/res only"; fi
 
       - name: Fail if the GIF failed
         if: steps.gif.outcome != 'success'
