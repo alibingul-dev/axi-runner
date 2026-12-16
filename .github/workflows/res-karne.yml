@@ -102,7 +102,7 @@ jobs:
           mkdir -p "$PAM/media" "$PAM/res"
           for L in "" "-tr"; do
             G="media/res-$D$L.gif"; M="$PAM/media/res-$D$L.mp4"; J="$PAM/media/res-$D$L.jpg"
-            ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset slow "$M"
+            ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset slow "$M"
             DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$M")
             AT=$(python3 -c "print(max(0.0, float('$DUR') - 7.5))")   # poster = the scorecard page (the source page is the last 5 s)
             ffmpeg -loglevel error -y -ss "$AT" -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$J"
