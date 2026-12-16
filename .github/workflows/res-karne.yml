@@ -1,0 +1,121 @@
+name: res-karne
+
+# Türkiye RES imbalance scorecard (free feature, Ali 16 Dec 2026).
+# Daily: pick one wind plant at random (rotation, no repeats within a tour), score its D-1 imbalance,
+# render the EN + TR GIF (1080x1275), commit data + GIF to axi-epias-data,
+# copy the clip (mp4 + poster) to pa-media and the JSON to the test site (power-analytics-test/res/).
+# Data and scoring: scripts/res_karne.py · GIF: scripts/make_res_gif.py (both in axi-epias-data).
+on:
+  schedule:
+    - cron: "41 6 * * *"    # 09:41 Europe/Istanbul; D-1 real-time generation, KGÜP and prices are complete by then
+  push:
+    branches: [main]
+    paths: ["kick-res/**"]
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "D-1 day to score (YYYY-MM-DD); empty = yesterday"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: res-karne
+  cancel-in-progress: false
+
+jobs:
+  karne:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+      GIT_NAME: alibingul-dev
+      GIT_MAIL: 281455138+alibingul-dev@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: alibingul-dev/axi-epias-data
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-inter
+          pip install -q eptr2 pandas numpy matplotlib pillow
+          rm -rf ~/.cache/matplotlib
+
+      - name: Day
+        id: day
+        env:
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          D="${{ github.event.inputs.day }}"
+          if [ -z "$D" ] && [ "${{ github.event_name }}" = "push" ]; then
+            D=$(echo "$HEAD_MSG" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1 || true)
+          fi
+          [ -z "$D" ] && D=$(TZ=Europe/Istanbul date -d yesterday +%F)
+          echo "day=$D" >> "$GITHUB_OUTPUT"; echo "day $D"
+
+      - name: Data and score
+        env:
+          EPIAS_USERNAME: ${{ secrets.EPIAS_USERNAME }}
+          EPIAS_PASSWORD: ${{ secrets.EPIAS_PASSWORD }}
+        run: python -u scripts/res_karne.py "${{ steps.day.outputs.day }}"
+
+      - name: GIF (EN + TR)
+        id: gif
+        continue-on-error: true   # the data still lands; the last step fails the job
+        run: |
+          D="${{ steps.day.outputs.day }}"
+          mkdir -p media
+          python scripts/make_res_gif.py "$D" "media/res-$D.gif"
+          GIF_LANG=tr python scripts/make_res_gif.py "$D" "media/res-$D-tr.gif"
+          python - "$D" <<'PY'
+          import os, sys
+          from PIL import Image
+          for p in ("media/res-%s.gif" % sys.argv[1], "media/res-%s-tr.gif" % sys.argv[1]):
+              im = Image.open(p); n = im.n_frames; mb = os.path.getsize(p) / 1e6
+              print(p, im.size, n, "frames", round(mb, 2), "MB")
+              assert im.size == (1080, 1275), "size must be 1080x1275"
+              assert n <= 250 and mb <= 8, "over the 250-frame / 8 MB limit"
+          PY
+
+      - name: Commit to axi-epias-data
+        run: |
+          D="${{ steps.day.outputs.day }}"
+          git add resdata media/res-$D.gif media/res-$D-tr.gif 2>/dev/null || git add resdata
+          if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res-karne $D (res-karne action)"
+          for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
+
+      - name: Clip to pa-media, JSON to test site
+        if: env.SITE_TOKEN != '' && steps.gif.outcome == 'success'
+        run: |
+          D="${{ steps.day.outputs.day }}"
+          command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          PAM="$RUNNER_TEMP/pam"; SITE="$RUNNER_TEMP/site"
+          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
+          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/power-analytics-test.git" "$SITE"
+          mkdir -p "$PAM/media" "$SITE/res"
+          for L in "" "-tr"; do
+            G="media/res-$D$L.gif"; M="$PAM/media/res-$D$L.mp4"; J="$PAM/media/res-$D$L.jpg"
+            ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset slow "$M"
+            DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$M")
+            AT=$(python3 -c "print(max(0.0, float('$DUR') - 7.5))")   # poster = the scorecard page (the source page is the last 5 s)
+            ffmpeg -loglevel error -y -ss "$AT" -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$J"
+          done
+          python3 scripts/res_site_json.py "$D" "$SITE/res"
+          ( cd "$PAM" && git add media && if git diff --staged --quiet; then echo "pa-media unchanged"; else
+              git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: res-karne $D" &&
+              for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done; fi )
+          ( cd "$SITE" && git add res && if git diff --staged --quiet; then echo "site unchanged"; else
+              git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res: wind imbalance scorecard $D" &&
+              for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done; fi )
+
+      - name: Fail if the GIF failed
+        if: steps.gif.outcome != 'success'
+        run: echo "::error::GIF step failed" && exit 1
