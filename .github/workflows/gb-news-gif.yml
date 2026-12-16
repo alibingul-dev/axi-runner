@@ -1,0 +1,125 @@
+name: gb-news-gif
+
+# GB News (kind=gb_news, 16 Dec 2026): builds media/gb-news-<D>.gif, gbnewsdata/<D>/signals.json,
+# price.json (Elexon system price + market index of D-1) and the page JPEGs after the writer writes
+# gbnewsdata/<D>/gif_request.txt. The writer then pushes kick-gbnews/<name>.txt here (runs at once);
+# the watcher route is a safety net. Labels are computed by scripts/gb_news_signal.py, never typed.
+# A build error is committed as gbnewsdata/<D>/build_error.txt so the writer can read it.
+# The clip + poster go to alibingul-dev/pa-media (as tr-gif.yml); power-analytics only shows them once
+# the post is published (site-feed.yml / build_site_feed.py kind gb_news).
+on:
+  push:
+    branches: [main]
+    paths: ["kick-gbnews/**", ".github/workflows/gb-news-gif.yml"]
+  workflow_dispatch:
+    inputs:
+      via:
+        description: "watcher"
+        default: ""
+      day:
+        description: "Publication day (YYYY-MM-DD); empty = latest gif_request"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gb-news-gif
+  cancel-in-progress: true
+
+jobs:
+  gif:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: alibingul-dev/axi-epias-data
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: pip install pillow numpy
+
+      - name: Wait for the writer's last file
+        run: sleep 10 && git pull -q --ff-only origin main
+
+      - name: Build
+        id: build
+        run: |
+          D="${{ github.event.inputs.day }}"
+          if [ -z "$D" ]; then
+            D=$(git log -1 --format= --name-only -- 'gbnewsdata/*/gif_request.txt' | head -1 | cut -d/ -f2)
+          fi
+          echo "day=$D" >> "$GITHUB_OUTPUT"
+          set -o pipefail
+          {
+            test -f "gbnewsdata/$D/news.json" || { echo "missing gbnewsdata/$D/news.json"; exit 1; }
+            python scripts/gb_news_price.py "$D" gbnewsdata
+            python scripts/gb_news_signal.py "gbnewsdata/$D/news.json"
+            rm -rf "gbnewsdata/$D/pages"
+            GB_NEWS_PAGES_DIR="gbnewsdata/$D/pages" python scripts/make_gb_news_gif.py "$D" "media/gb-news-$D.gif" gbnewsdata
+            python - "$D" <<'PY'
+          import os, sys
+          from PIL import Image
+          p = "media/gb-news-%s.gif" % sys.argv[1]
+          im = Image.open(p); n = im.n_frames; mb = os.path.getsize(p) / 1e6
+          print(p, n, "frames", round(mb, 2), "MB")
+          assert n <= 250 and mb <= 8, "over the 250-frame / 8 MB limit"
+          PY
+          } 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Commit
+        run: |
+          D="${{ steps.build.outputs.day }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git rm -q --ignore-unmatch "gbnewsdata/$D/build_error.txt"
+          git add "media/gb-news-$D.gif" "gbnewsdata/$D/signals.json" "gbnewsdata/$D/price.json" "gbnewsdata/$D/pages"
+          if git diff --staged --quiet; then echo "no changes"; exit 0; fi
+          git commit -q -m "media gb-news-$D.gif + signals (gb-news-gif action)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
+
+      - name: Report the build error to the writer
+        if: failure() && steps.build.outputs.day != ''
+        run: |
+          D="${{ steps.build.outputs.day }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git reset -q --hard && git pull -q --ff-only origin main
+          mkdir -p "gbnewsdata/$D"
+          { echo "request: $(cat gbnewsdata/$D/gif_request.txt 2>/dev/null)"; tail -n 25 "$RUNNER_TEMP/build.log" 2>/dev/null; } > "gbnewsdata/$D/build_error.txt"
+          git add "gbnewsdata/$D/build_error.txt"
+          git commit -q -m "gb-news-gif: build error $D" || exit 0
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+
+      # Clip + poster to pa-media only (no power-analytics push here): the feed links it once published.
+      - name: Clip to pa-media
+        if: success() && env.SITE_TOKEN != ''
+        continue-on-error: true
+        run: |
+          D="${{ steps.build.outputs.day }}"
+          command -v ffmpeg >/dev/null || { timeout 180 sudo apt-get install -y -qq --no-install-recommends ffmpeg || true; }
+          command -v ffmpeg >/dev/null || {
+            rm -rf /tmp/ffx; mkdir -p /tmp/ffx
+            curl -fsSL --retry 3 --max-time 240 -o /tmp/ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
+              && tar -xJf /tmp/ff.tar.xz -C /tmp/ffx && find /tmp/ffx -type f \( -name ffmpeg -o -name ffprobe \) -exec sudo cp {} /usr/local/bin/ \; ; }
+          SITE="$RUNNER_TEMP/site"; mkdir -p "$SITE/media"
+          python scripts/site_media.py "media/gb-news-$D.gif" "$SITE"
+          PAM="$RUNNER_TEMP/pam"
+          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
+          cp "$SITE/media/gb-news-$D.mp4" "$SITE/media/gb-news-$D.jpg" "$PAM/media/"
+          cd "$PAM"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add media
+          if git diff --staged --quiet; then echo "pa-media unchanged"; exit 0; fi
+          git commit -q -m "media: gb-news clip $D"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done

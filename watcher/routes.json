@@ -4,6 +4,9 @@
   "scripts/make_gb_week_gif.py",
   ".github/workflows/gb-gif.yml"
  ],
+ "gb-news-gif.yml": [
+  "gbnewsdata/**/gif_request.txt"
+ ],
  "gb-outlook-gif.yml": [
   "drafts/*-gb_post2.md",
   "scripts/make_gb_outlook_gif.py",
@@ -31,7 +34,8 @@
   "newsdata/**/signals.json",
   "scripts/build_site_feed.py",
   "scripts/site_media.py",
-  ".github/workflows/site-feed.yml"
+  ".github/workflows/site-feed.yml",
+  "gbnewsdata/**/signals.json"
  ],
  "special-gif.yml": [
   "specialdata/**/gif_request.txt"
