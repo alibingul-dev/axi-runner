@@ -37,6 +37,10 @@ jobs:
         with:
           repository: alibingul-dev/axi-epias-data
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          # only what this job reads/writes: the repo's media/ (other series' GIFs) grows every day (Ali, 19 Dec 2026)
+          sparse-checkout: |
+            scripts
+            resdata
 
       - uses: actions/setup-python@v5
         with:
@@ -87,7 +91,7 @@ jobs:
       - name: Commit to axi-epias-data
         run: |
           D="${{ steps.day.outputs.day }}"
-          git add resdata media/res-$D.gif media/res-$D-tr.gif 2>/dev/null || git add resdata
+          git add resdata   # GIFs are not kept in this repo; the clip lives in pa-media as mp4
           if git diff --staged --quiet; then echo "no changes"; exit 0; fi
           git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res-karne $D (res-karne action)"
           for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
@@ -99,7 +103,8 @@ jobs:
           D="${{ steps.day.outputs.day }}"
           command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
           PAM="$RUNNER_TEMP/pam"; SITE="$RUNNER_TEMP/site"
-          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
+          git -C "$PAM" sparse-checkout set --no-cone '/res/' '/media/res-*'   # only this series' files are downloaded
           mkdir -p "$PAM/media" "$PAM/res"
           for L in "" "-tr"; do
             G="media/res-$D$L.gif"; M="$PAM/media/res-$D$L.mp4"; J="$PAM/media/res-$D$L.jpg"
