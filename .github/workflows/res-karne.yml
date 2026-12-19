@@ -93,6 +93,7 @@ jobs:
           for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
 
       - name: Clip to pa-media, JSON to test site
+        id: clip
         if: env.SITE_TOKEN != '' && steps.gif.outcome == 'success'
         run: |
           D="${{ steps.day.outputs.day }}"
@@ -118,6 +119,17 @@ jobs:
               git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res: wind imbalance scorecard $D" && git push -q origin HEAD:main; } } ) \
               || echo "::warning::JSON mirror to power-analytics-test not pushed (token has no write access)"
           else echo "::warning::power-analytics-test not reachable with SITE_TOKEN; JSON lives in pa-media/res only"; fi
+
+      - name: Book the series number (only after the clip is published)
+        if: steps.gif.outcome == 'success' && steps.clip.outcome == 'success'
+        run: |
+          # gap-free series (Ali, 19 Dec 2026): a failed or skipped day keeps its number and plant for the next run
+          D="${{ steps.day.outputs.day }}"
+          python -u scripts/res_karne.py --confirm "$D"
+          git add resdata/rotation.json
+          if git diff --staged --quiet; then exit 0; fi
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "res-karne $D: series booked"
+          for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
 
       - name: Fail if the GIF failed
         if: steps.gif.outcome != 'success'
