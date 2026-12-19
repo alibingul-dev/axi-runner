@@ -68,6 +68,7 @@ jobs:
         env:
           EPIAS_USERNAME: ${{ secrets.EPIAS_USERNAME }}
           EPIAS_PASSWORD: ${{ secrets.EPIAS_PASSWORD }}
+          RES_FORCE: ${{ contains(github.event.head_commit.message, 'force') && '1' || '0' }}   # published days stay frozen unless forced
         run: python -u scripts/res_karne.py "${{ steps.day.outputs.day }}"
 
       - name: GIF (EN + TR)
