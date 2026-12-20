@@ -23,6 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   card:
+    environment: prod
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

@@ -17,6 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   decide:
+    environment: prod
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.d.outputs.build }}
@@ -47,6 +48,7 @@ jobs:
           cat "$GITHUB_OUTPUT"
 
   build:
+    environment: prod
     needs: decide
     if: needs.decide.outputs.build == 'true'
     runs-on: windows-latest

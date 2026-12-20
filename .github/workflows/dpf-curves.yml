@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   curves:
+    environment: prod
     runs-on: ubuntu-latest
     timeout-minutes: 58
     steps:

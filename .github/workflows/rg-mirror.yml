@@ -22,6 +22,7 @@ concurrency:
   group: rg-mirror
 jobs:
   mirror:
+    environment: prod
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

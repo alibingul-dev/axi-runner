@@ -31,6 +31,7 @@ concurrency:
 
 jobs:
   bundle:
+    environment: prod
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

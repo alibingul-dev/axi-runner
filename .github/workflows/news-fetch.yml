@@ -22,6 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   fetch:
+    environment: prod
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   gif:
+    environment: prod
     runs-on: ubuntu-latest
     env:
       SITE_TOKEN: ${{ secrets.SITE_TOKEN }}

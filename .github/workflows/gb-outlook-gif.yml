@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   gif:
+    environment: prod
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
