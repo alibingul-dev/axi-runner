@@ -37,6 +37,21 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -q eptr2 pandas
+      - name: Public price forecast (free view, written only after the 12:30 gate)
+        # Ali 2026-12-21: code holders see tomorrow's forecast at ~11:00 in the custom bundle; free users see it here after the gate.
+        if: env.SITE_TOKEN != ''
+        continue-on-error: true
+        run: |
+          PUB="$RUNNER_TEMP/pub"
+          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/power-analytics.git" "$PUB"
+          python scripts/dpf_public.py . "$PUB"
+          cd "$PUB"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dpf-public.json
+          if git diff --staged --quiet; then echo "public forecast unchanged"; exit 0; fi
+          git commit -q -m "dpf public $(TZ=Europe/Istanbul date +%Y-%m-%dT%H:%M)"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
       - name: Run
         env:
           EPIAS_USERNAME: ${{ secrets.EPIAS_USERNAME }}
