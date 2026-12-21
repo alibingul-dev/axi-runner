@@ -91,6 +91,14 @@ jobs:
               assert n <= 250 and mb <= 8, "over the 250-frame / 8 MB limit"
           PY
 
+      - name: Quality gate (card arithmetic, score, pools, capacity, advice, GIFs)
+        id: gate
+        if: steps.gif.outcome == 'success'
+        continue-on-error: true   # a failed gate stops publishing; the data commit still lands; Todoist gets a task
+        env:
+          TODOIST_TOKEN: ${{ secrets.TODOIST_TOKEN }}
+        run: python -u scripts/res_gate.py "${{ steps.day.outputs.day }}" media
+
       - name: Commit to axi-epias-data
         run: |
           D="${{ steps.day.outputs.day }}"
@@ -101,7 +109,7 @@ jobs:
 
       - name: Clip to pa-media, JSON to test site
         id: clip
-        if: env.SITE_TOKEN != '' && steps.gif.outcome == 'success'
+        if: env.SITE_TOKEN != '' && steps.gif.outcome == 'success' && steps.gate.outcome == 'success'
         run: |
           D="${{ steps.day.outputs.day }}"
           command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
@@ -129,7 +137,7 @@ jobs:
           else echo "::warning::power-analytics-test not reachable with SITE_TOKEN; JSON lives in pa-media/res only"; fi
 
       - name: Book the series number (only after the clip is published)
-        if: steps.gif.outcome == 'success' && steps.clip.outcome == 'success'
+        if: steps.gif.outcome == 'success' && steps.gate.outcome == 'success' && steps.clip.outcome == 'success'
         run: |
           # gap-free series (Ali, 19 Dec 2026): a failed or skipped day keeps its number and plant for the next run
           D="${{ steps.day.outputs.day }}"
@@ -142,3 +150,7 @@ jobs:
       - name: Fail if the GIF failed
         if: steps.gif.outcome != 'success'
         run: echo "::error::GIF step failed" && exit 1
+
+      - name: Fail if the quality gate failed
+        if: steps.gif.outcome == 'success' && steps.gate.outcome != 'success'
+        run: echo "::error::quality gate failed; nothing was published" && exit 1
