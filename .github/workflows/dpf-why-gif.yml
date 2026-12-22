@@ -35,10 +35,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -q pillow
+      - run: |
+          pip install -q pillow
+          command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: Render and publish
         run: |
-          PAM="$RUNNER_TEMP/pam"
+          PAM="$RUNNER_TEMP/pam"; TMP="$RUNNER_TEMP/gif"; mkdir -p "$TMP"
           git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
           git -C "$PAM" sparse-checkout set --no-cone '/dpf/'
           mkdir -p "$PAM/dpf"
@@ -47,18 +49,30 @@ jobs:
           d=json.load(open('pro/dpf.json'))
           ok=[r['date'] for r in d['days'] if r.get('actual') and (r.get('why_stages') or {}).get('a',{}).get('method')=='curve']
           print(' '.join(ok[-8:]))")
+          python3 -c "
+          import json,os
+          p='$PAM/dpf/index.json'
+          ix=json.load(open(p)) if os.path.exists(p) else {}
+          ix.setdefault('ch',{}); json.dump(ix,open('$TMP/ix.json','w'))"
           for D in $DAYS; do
             for L in en tr; do
-              G="$PAM/dpf/why-$D-$L.gif"
-              if [ -f "$G" ] && [ "${{ github.event.inputs.redo }}" != "1" ]; then continue; fi
-              GIF_LANG=$L python3 scripts/make_dpf_why_gif.py "$D" "$G" pro/dpf.json || echo "::warning::$D $L failed"
+              M="$PAM/dpf/why-$D-$L.mp4"
+              if [ -f "$M" ] && [ "${{ github.event.inputs.redo }}" != "1" ]; then continue; fi
+              G="$TMP/why-$D-$L.gif"
+              GIF_LANG=$L python3 scripts/make_dpf_why_gif.py "$D" "$G" pro/dpf.json || { echo "::warning::$D $L failed"; continue; }
+              ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset veryfast "$M"
+              ffmpeg -loglevel error -y -ss 1.5 -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$PAM/dpf/why-$D-$L.jpg"
+              python3 -c "
+          import json
+          ix=json.load(open('$TMP/ix.json')); ix['ch']['$D-$L']=json.load(open('$TMP/why-$D-$L.json'))['chapters']; json.dump(ix,open('$TMP/ix.json','w'))"
             done
           done
           python3 -c "
           import json,glob,os
-          days=sorted({os.path.basename(f)[4:14] for f in glob.glob('$PAM/dpf/why-*-tr.gif')},reverse=True)
-          json.dump({'days':days},open('$PAM/dpf/index.json','w'))"
+          ix=json.load(open('$TMP/ix.json'))
+          ix['days']=sorted({os.path.basename(f)[4:14] for f in glob.glob('$PAM/dpf/why-*-tr.mp4')},reverse=True)
+          json.dump(ix,open('$PAM/dpf/index.json','w'))"
           cd "$PAM" && git add dpf
           if git diff --staged --quiet; then echo "no new clips"; exit 0; fi
-          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: dpf why GIFs $(TZ=Europe/Istanbul date +%F)"
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: dpf why clips $(TZ=Europe/Istanbul date +%F)"
           for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
