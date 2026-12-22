@@ -71,6 +71,7 @@ jobs:
           import json,glob,os
           ix=json.load(open('$TMP/ix.json'))
           ix['days']=sorted({os.path.basename(f)[4:14] for f in glob.glob('$PAM/dpf/why-*-tr.mp4')},reverse=True)
+          import time; ix['v']=int(time.time())
           json.dump(ix,open('$PAM/dpf/index.json','w'))"
           cd "$PAM" && git add dpf
           if git diff --staged --quiet; then echo "no new clips"; exit 0; fi
