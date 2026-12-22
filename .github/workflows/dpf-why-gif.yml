@@ -1,0 +1,64 @@
+name: dpf-why-gif
+# TR daily price forecast, "why did the forecast miss?" GIF (Ali, 22 Dec 2026).
+# After the PTF is out (stage a of why_stages is written ~14:20 Istanbul), render the EN + TR GIF for every
+# recent day that has an actual price and no clip yet, and publish them to pa-media/dpf/ (read by the live
+# price forecast page, #/tr-dpf). Script: scripts/make_dpf_why_gif.py in axi-epias-data.
+on:
+  schedule:
+    - cron: "5 12 * * *"    # 15:05 Europe/Istanbul
+    - cron: "35 13 * * *"   # 16:35 Europe/Istanbul (fallback)
+  workflow_dispatch:
+    inputs:
+      redo:
+        description: "re-render all recent days (1 = yes)"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: dpf-why-gif
+  cancel-in-progress: false
+jobs:
+  gif:
+    environment: prod
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+      GIT_NAME: alibingul-dev
+      GIT_MAIL: 281455138+alibingul-dev@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: alibingul-dev/axi-epias-data
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q pillow
+      - name: Render and publish
+        run: |
+          PAM="$RUNNER_TEMP/pam"
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
+          git -C "$PAM" sparse-checkout set --no-cone '/dpf/'
+          mkdir -p "$PAM/dpf"
+          DAYS=$(python3 -c "
+          import json
+          d=json.load(open('pro/dpf.json'))
+          ok=[r['date'] for r in d['days'] if r.get('actual') and (r.get('why_stages') or {}).get('a',{}).get('method')=='curve']
+          print(' '.join(ok[-8:]))")
+          for D in $DAYS; do
+            for L in en tr; do
+              G="$PAM/dpf/why-$D-$L.gif"
+              if [ -f "$G" ] && [ "${{ github.event.inputs.redo }}" != "1" ]; then continue; fi
+              GIF_LANG=$L python3 scripts/make_dpf_why_gif.py "$D" "$G" pro/dpf.json || echo "::warning::$D $L failed"
+            done
+          done
+          python3 -c "
+          import json,glob,os
+          days=sorted({os.path.basename(f)[4:14] for f in glob.glob('$PAM/dpf/why-*-tr.gif')},reverse=True)
+          json.dump({'days':days},open('$PAM/dpf/index.json','w'))"
+          cd "$PAM" && git add dpf
+          if git diff --staged --quiet; then echo "no new clips"; exit 0; fi
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: dpf why GIFs $(TZ=Europe/Istanbul date +%F)"
+          for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
