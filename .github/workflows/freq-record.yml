@@ -1,0 +1,34 @@
+name: freq-record
+# Continental Europe grid frequency recorder (22 Dec 2026). Turkey is synchronous with
+# Continental Europe, so this is Turkey's frequency. Probes public endpoints, records one
+# for MINUTES minutes at ~1 s, commits CSV to data/freq/.
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/freq-record.yml", "scripts/freq_record.py"]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        default: "60"
+permissions:
+  contents: write
+concurrency:
+  group: freq-record
+  cancel-in-progress: false
+jobs:
+  rec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record
+        env:
+          MINUTES: ${{ github.event.inputs.minutes || '60' }}
+        run: python3 scripts/freq_record.py
+      - name: Commit
+        run: |
+          git config user.name alibingul-dev
+          git config user.email 281455138+alibingul-dev@users.noreply.github.com
+          git add data/freq
+          git commit -m "freq: recording $(date -u +%F_%H%M)" || exit 0
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 5; done
