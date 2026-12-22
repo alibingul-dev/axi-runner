@@ -1,0 +1,5 @@
+netzfrequenz.info | https://www.netzfrequenz.info/json/act.json | ok | value=49.992 | sample='49.992'
+netzfrequenzmessung.de | https://www.netzfrequenzmessung.de:9081/frequenz02.xml | FAIL | URLError: <urlopen error [Errno 101] Network is unreachable>
+mainsfrequency.com | https://www.mainsfrequency.com/api.php | FAIL | HTTPError: HTTP Error 404: Not Found
+swissgrid | https://www.swissgrid.ch/bin/services/frequency | FAIL | HTTPError: HTTP Error 404: Not Found
+chosen=('netzfrequenz.info', 'https://www.netzfrequenz.info/json/act.json')
