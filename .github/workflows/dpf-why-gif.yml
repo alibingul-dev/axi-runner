@@ -4,6 +4,8 @@ name: dpf-why-gif
 # recent day that has an actual price and no clip yet, and publish them to pa-media/dpf/ (read by the live
 # price forecast page, #/tr-dpf). Script: scripts/make_dpf_why_gif.py in axi-epias-data.
 on:
+  # Main triggers: the watcher at 12:34 (tomorrow's forecast clip) and 14:50 / 15:20 / 16:40 Istanbul (why clips).
+  # The crons are fallbacks; every run only renders what is missing.
   schedule:
     - cron: "5 12 * * *"    # 15:05 Europe/Istanbul
     - cron: "35 13 * * *"   # 16:35 Europe/Istanbul (fallback)
@@ -11,6 +13,9 @@ on:
     inputs:
       redo:
         description: "re-render all recent days (1 = yes)"
+        default: ""
+      via:
+        description: "watcher"
         default: ""
 permissions:
   contents: read
@@ -36,7 +41,9 @@ jobs:
         with:
           python-version: "3.11"
       - run: |
-          pip install -q pillow
+          # matplotlib + Inter: scripts/source_page.py needs them (missing on 23 Dec 2026 -> no clip for 24 Dec)
+          pip install -q pillow matplotlib
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-inter
           command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: Render and publish
         run: |
@@ -54,12 +61,32 @@ jobs:
           p='$PAM/dpf/index.json'
           ix=json.load(open(p)) if os.path.exists(p) else {}
           ix.setdefault('ch',{}); json.dump(ix,open('$TMP/ix.json','w'))"
+          FAILED=0
+          # tomorrow's forecast clip (D+1): the script itself refuses to draw before the 12:30 gate
+          NEXT=$(TZ=Europe/Istanbul date -d tomorrow +%F)
+          HAS=$(python3 -c "
+          import json
+          d=json.load(open('pro/dpf.json')); l=d.get('live') or {}
+          print(1 if l.get('date')=='$NEXT' or any(r['date']=='$NEXT' and r.get('fc') for r in d['days']) else 0)")
+          if [ "$HAS" = "1" ] && [ "$(TZ=Europe/Istanbul date +%H%M)" -ge 1230 ]; then
+            for L in en tr; do
+              M="$PAM/dpf/fc-$NEXT-$L.mp4"
+              if [ -f "$M" ] && [ "${{ github.event.inputs.redo }}" != "1" ]; then continue; fi
+              G="$TMP/fc-$NEXT-$L.gif"
+              GIF_LANG=$L python3 scripts/make_dpf_forecast_gif.py "$NEXT" "$G" pro/dpf.json || { echo "::error::forecast clip $NEXT $L failed"; FAILED=1; continue; }
+              ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset veryfast "$M"
+              ffmpeg -loglevel error -y -ss 1.5 -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$PAM/dpf/fc-$NEXT-$L.jpg"
+              python3 -c "
+          import json
+          ix=json.load(open('$TMP/ix.json')); ix['ch']['fc-$NEXT-$L']=json.load(open('$TMP/fc-$NEXT-$L.json'))['chapters']; json.dump(ix,open('$TMP/ix.json','w'))"
+            done
+          fi
           for D in $DAYS; do
             for L in en tr; do
               M="$PAM/dpf/why-$D-$L.mp4"
               if [ -f "$M" ] && [ "${{ github.event.inputs.redo }}" != "1" ]; then continue; fi
               G="$TMP/why-$D-$L.gif"
-              GIF_LANG=$L python3 scripts/make_dpf_why_gif.py "$D" "$G" pro/dpf.json || { echo "::warning::$D $L failed"; continue; }
+              GIF_LANG=$L python3 scripts/make_dpf_why_gif.py "$D" "$G" pro/dpf.json || { echo "::error::$D $L failed"; FAILED=1; continue; }
               ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset veryfast "$M"
               ffmpeg -loglevel error -y -ss 1.5 -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$PAM/dpf/why-$D-$L.jpg"
               python3 -c "
@@ -71,9 +98,26 @@ jobs:
           import json,glob,os
           ix=json.load(open('$TMP/ix.json'))
           ix['days']=sorted({os.path.basename(f)[4:14] for f in glob.glob('$PAM/dpf/why-*-tr.mp4')},reverse=True)
+          ix['fc']=sorted({os.path.basename(f)[3:13] for f in glob.glob('$PAM/dpf/fc-*-tr.mp4')},reverse=True)
           import time; ix['v']=int(time.time())
           json.dump(ix,open('$PAM/dpf/index.json','w'))"
-          cd "$PAM" && git add dpf
-          if git diff --staged --quiet; then echo "no new clips"; exit 0; fi
-          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: dpf why clips $(TZ=Europe/Istanbul date +%F)"
-          for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
+          cd "$PAM" && git add dpf/*.mp4 dpf/*.jpg
+          if git diff --staged --quiet; then echo "no new clips"; else
+            git add dpf
+            git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: dpf clips $(TZ=Europe/Istanbul date +%F)"
+            pushed=0
+            for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && pushed=1 && break; sleep 5; done
+            [ "$pushed" = "1" ] || { echo "::error::push to pa-media failed"; FAILED=1; }
+          fi
+          [ "$FAILED" = "0" ] || exit 1    # a failed clip must show red, not success
+      - name: Refresh the public forecast file (evaluated day as soon as its price is scored)
+        if: always()
+        run: |
+          PUB="$RUNNER_TEMP/pub"
+          git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/power-analytics.git" "$PUB"
+          python3 scripts/dpf_public.py . "$PUB"
+          cd "$PUB" && git add dpf-public.json
+          if git diff --staged --quiet; then echo "public forecast unchanged"; exit 0; fi
+          git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "dpf public $(TZ=Europe/Istanbul date +%Y-%m-%dT%H:%M)"
+          for i in 1 2 3; do git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          echo "::error::push to site failed"; exit 1

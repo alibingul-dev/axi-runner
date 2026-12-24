@@ -80,7 +80,11 @@ def new_commits(last, head):
 
 # Clock-driven dispatches (UTC "HH:MM", workflow, inputs): GitHub cron runs late, the watcher does not.
 TIMED = [("09:31", "forecast-card.yml", {"mode": "make"}),   # 12:31 Istanbul, after the day-ahead gate
-         ("04:05", "forecast-card.yml", {"mode": "score"})]  # 07:05 Istanbul
+         ("04:05", "forecast-card.yml", {"mode": "score"}),  # 07:05 Istanbul
+         ("09:34", "dpf-why-gif.yml", {}),    # 12:34 Istanbul: tomorrow's forecast clip, after the gate
+         ("11:50", "dpf-why-gif.yml", {}),    # 14:50 / 15:20 / 16:40 Istanbul: why-it-missed clip once the price is scored
+         ("12:20", "dpf-why-gif.yml", {}),
+         ("13:40", "dpf-why-gif.yml", {})]
 
 
 def dispatch(wf, inputs=None):
