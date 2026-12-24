@@ -61,11 +61,12 @@ jobs:
         run: |
           python scripts/dpf_build.py
           python scripts/dpf_export.py
+          python scripts/dpf_post.py facts pro/dpf.json linkedin/dpf || echo "::warning::LinkedIn facts not written"
       - name: Commit data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add snapshots/ pro/dpf.json dpf/
+          git add snapshots/ pro/dpf.json dpf/ linkedin/dpf/
           if ! git diff --staged --quiet; then git commit -q -m "dpf live $(date -u +%Y-%m-%dT%H:%MZ)"; for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done; fi
       - name: Clone site
         run: git clone --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/power-analytics.git" "$RUNNER_TEMP/site"
