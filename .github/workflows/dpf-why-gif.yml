@@ -76,7 +76,7 @@ jobs:
               GIF_LANG=$L python3 scripts/make_dpf_forecast_gif.py "$NEXT" "$G" pro/dpf.json || { echo "::error::forecast clip $NEXT $L failed"; FAILED=1; continue; }
               ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset veryfast "$M"
               ffmpeg -loglevel error -y -ss 1.5 -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$PAM/dpf/fc-$NEXT-$L.jpg"
-              if [ "$L" = "en" ]; then cp "$G" "$PAM/dpf/fc-$NEXT-en.gif"; fi    # LinkedIn attaches the GIF
+              if [ "$L" = "en" ]; then GIF_PROMO=1 GIF_LANG=en python3 scripts/make_dpf_forecast_gif.py "$NEXT" "$PAM/dpf/fc-$NEXT-en.gif" pro/dpf.json && rm -f "$PAM/dpf/fc-$NEXT-en.json" || { echo "::error::LinkedIn GIF $NEXT failed"; FAILED=1; }; fi    # LinkedIn version: same clip + site link box
               python3 -c "
           import json
           ix=json.load(open('$TMP/ix.json')); ix['ch']['fc-$NEXT-$L']=json.load(open('$TMP/fc-$NEXT-$L.json'))['chapters']; json.dump(ix,open('$TMP/ix.json','w'))"
