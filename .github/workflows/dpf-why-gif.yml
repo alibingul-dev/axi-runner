@@ -76,11 +76,15 @@ jobs:
               GIF_LANG=$L python3 scripts/make_dpf_forecast_gif.py "$NEXT" "$G" pro/dpf.json || { echo "::error::forecast clip $NEXT $L failed"; FAILED=1; continue; }
               ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset veryfast "$M"
               ffmpeg -loglevel error -y -ss 1.5 -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$PAM/dpf/fc-$NEXT-$L.jpg"
-              if [ "$L" = "en" ]; then GIF_PROMO=1 GIF_LANG=en python3 scripts/make_dpf_forecast_gif.py "$NEXT" "$PAM/dpf/fc-$NEXT-en.gif" pro/dpf.json && rm -f "$PAM/dpf/fc-$NEXT-en.json" || { echo "::error::LinkedIn GIF $NEXT failed"; FAILED=1; }; fi    # LinkedIn version: same clip + site link box
               python3 -c "
           import json
           ix=json.load(open('$TMP/ix.json')); ix['ch']['fc-$NEXT-$L']=json.load(open('$TMP/fc-$NEXT-$L.json'))['chapters']; json.dump(ix,open('$TMP/ix.json','w'))"
             done
+          fi
+          # LinkedIn version of the newest why clip: same clip + site link box (Ali, 25 Dec 2026)
+          LAST=${DAYS##* }
+          if [ -n "$LAST" ] && { [ ! -f "$PAM/dpf/li-dpf-$LAST.gif" ]; }; then
+            GIF_PROMO=1 GIF_LANG=en python3 scripts/make_dpf_why_gif.py "$LAST" "$TMP/li.gif" pro/dpf.json && cp "$TMP/li.gif" "$PAM/dpf/li-dpf-$LAST.gif" || { echo "::error::LinkedIn GIF $LAST failed"; FAILED=1; }
           fi
           for D in $DAYS; do
             for L in en tr; do
@@ -102,7 +106,7 @@ jobs:
           ix['fc']=sorted({os.path.basename(f)[3:13] for f in glob.glob('$PAM/dpf/fc-*-tr.mp4')},reverse=True)
           import time; ix['v']=int(time.time())
           json.dump(ix,open('$PAM/dpf/index.json','w'))"
-          cd "$PAM" && git add dpf/*.mp4 dpf/*.jpg
+          cd "$PAM" && git add dpf/*.mp4 dpf/*.jpg dpf/*.gif
           if git diff --staged --quiet; then echo "no new clips"; else
             git add dpf
             git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" commit -q -m "media: dpf clips $(TZ=Europe/Istanbul date +%F)"
