@@ -62,25 +62,6 @@ jobs:
           ix=json.load(open(p)) if os.path.exists(p) else {}
           ix.setdefault('ch',{}); json.dump(ix,open('$TMP/ix.json','w'))"
           FAILED=0
-          # tomorrow's forecast clip (D+1): the script itself refuses to draw before the 12:30 gate
-          NEXT=$(TZ=Europe/Istanbul date -d tomorrow +%F)
-          HAS=$(python3 -c "
-          import json
-          d=json.load(open('pro/dpf.json')); l=d.get('live') or {}
-          print(1 if l.get('date')=='$NEXT' or any(r['date']=='$NEXT' and r.get('fc') for r in d['days']) else 0)")
-          if [ "$HAS" = "1" ] && [ "$(TZ=Europe/Istanbul date +%H%M)" -ge 1230 ]; then
-            for L in en tr; do
-              M="$PAM/dpf/fc-$NEXT-$L.mp4"
-              if [ -f "$M" ] && [ "${{ github.event.inputs.redo }}" != "1" ]; then continue; fi
-              G="$TMP/fc-$NEXT-$L.gif"
-              GIF_LANG=$L python3 scripts/make_dpf_forecast_gif.py "$NEXT" "$G" pro/dpf.json || { echo "::error::forecast clip $NEXT $L failed"; FAILED=1; continue; }
-              ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset veryfast "$M"
-              ffmpeg -loglevel error -y -ss 1.5 -i "$M" -frames:v 1 -vf scale=540:-2 -q:v 4 "$PAM/dpf/fc-$NEXT-$L.jpg"
-              python3 -c "
-          import json
-          ix=json.load(open('$TMP/ix.json')); ix['ch']['fc-$NEXT-$L']=json.load(open('$TMP/fc-$NEXT-$L.json'))['chapters']; json.dump(ix,open('$TMP/ix.json','w'))"
-            done
-          fi
           # LinkedIn version of the newest why clip: same clip + site link box (Ali, 25 Dec 2026)
           LAST=${DAYS##* }
           if [ -n "$LAST" ] && { [ ! -f "$PAM/dpf/li-dpf-$LAST.gif" ]; }; then
@@ -103,7 +84,6 @@ jobs:
           import json,glob,os
           ix=json.load(open('$TMP/ix.json'))
           ix['days']=sorted({os.path.basename(f)[4:14] for f in glob.glob('$PAM/dpf/why-*-tr.mp4')},reverse=True)
-          ix['fc']=sorted({os.path.basename(f)[3:13] for f in glob.glob('$PAM/dpf/fc-*-tr.mp4')},reverse=True)
           import time; ix['v']=int(time.time())
           json.dump(ix,open('$PAM/dpf/index.json','w'))"
           cd "$PAM" && git add dpf/*.mp4 dpf/*.jpg dpf/*.gif
