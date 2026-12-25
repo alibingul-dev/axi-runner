@@ -61,3 +61,27 @@ jobs:
           A=$(python -c "import json;print(json.load(open('media/gb-outlook-$D.json'))['attempt'])")
           git commit -m "media gb-outlook-$D.gif attempt $A (gb-outlook-gif action)"
           for i in 1 2 3 4; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
+
+      # LinkedIn teaser (Ali, 25 Dec 2026): blurred GIF media/li-gb-outlook-<D>.gif in alibingul-dev/pa-media, rebuilt on
+      # every attempt. Built here because the site clip reaches pa-media only after the post is out. It never blocks the
+      # GIF or the post: no teaser = the publisher posts the normal version.
+      - name: LinkedIn teaser
+        continue-on-error: true
+        env:
+          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+        run: |
+          D="${{ steps.build.outputs.day }}"; G="media/gb-outlook-$D.gif"
+          [ -f "$G" ] || { echo "no GIF, no teaser"; exit 0; }
+          command -v ffmpeg >/dev/null || timeout 240 sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          pip install -q opencv-python-headless
+          PAM="$RUNNER_TEMP/pam"
+          git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
+          python "$PAM/scripts/li_teaser.py" "$PAM/media" gb-outlook "$G" "$D"
+          cd "$PAM"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "media/li-gb-outlook-$D.gif"
+          if git diff --staged --quiet; then echo "teaser unchanged"; exit 0; fi
+          git commit -q -m "media: LinkedIn teaser GIF gb-outlook $D"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
