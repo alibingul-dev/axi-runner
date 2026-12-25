@@ -1,0 +1,77 @@
+name: li-plan
+# LinkedIn plan and the open posts (Regulation Watch, GB News) (Ali, 25 Dec 2026). A publisher task creates
+# kick-li/<day>-<what>-<HHMM>.txt here, <what> = reg-am, reg-pm, gb_news or plan. The job runs scripts/li_open.py /
+# li_plan.py in axi-epias-data and commits linkedin/plan.json, linkedin/out/ and new Regulation Watch site records there.
+# The log prints statuses and dates only.
+on:
+  push:
+    branches: [main]
+    paths: ["kick-li/**"]
+  schedule:
+    - cron: "40 2 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: li-plan
+  cancel-in-progress: false
+jobs:
+  plan:
+    environment: prod
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          path: runner
+      - uses: actions/checkout@v4
+        with:
+          repository: alibingul-dev/axi-epias-data
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: data
+          filter: blob:none
+          sparse-checkout: |
+            linkedin
+            scripts
+            regdata
+            drafts
+            site/post2
+      - name: Run
+        working-directory: data
+        run: |
+          F=""
+          if [ "${{ github.event_name }}" = push ]; then
+            F=$(basename "$(git -C ../runner diff --name-only --diff-filter=A HEAD~1 HEAD -- kick-li/ | tail -1)")
+          fi
+          T=$(TZ=Europe/Istanbul date +%F)
+          # GIFs are only looked at by name and size: fetch the few that can go out
+          mkdir -p media
+          for d in 0 1 2; do D=$(TZ=Europe/Istanbul date -d "-$d day" +%F)
+            for g in media/reg-$D.gif media/gb-news-$D.gif; do git cat-file -e "HEAD:$g" 2>/dev/null && git show "HEAD:$g" > "$g" || rm -f "$g"; done
+          done
+          case "$F" in
+            "$T"-reg-am-*)  python3 scripts/li_open.py reg am ;;
+            "$T"-reg-pm-*)  python3 scripts/li_open.py reg pm ;;
+            "$T"-gb_news-*) python3 scripts/li_open.py gb_news ;;
+            *) python3 -c "import sys; sys.path.insert(0,'scripts'); import li_open as o; t=o.istanbul_today(); o.site_records(t); o.rewrite('linkedin', t); print('plan only')" ;;
+          esac
+      - name: Commit
+        id: c
+        working-directory: data
+        run: |
+          rm -rf media
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add linkedin site/post2
+          git diff --staged --quiet && { echo "no changes"; exit 0; }
+          git diff --staged --name-only | grep -q '^site/post2/' && echo "site=1" >> "$GITHUB_OUTPUT"
+          git commit -q -m "linkedin plan (li-plan action)"
+          for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 4; done
+          exit 1
+      - name: Site feed for a new Regulation Watch record
+        if: steps.c.outputs.site == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site-feed.yml -R "$GITHUB_REPOSITORY" -f via=li-plan
