@@ -76,11 +76,11 @@ jobs:
           pip install -q opencv-python-headless
           PAM="$RUNNER_TEMP/pam"
           git clone -q --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
-          python "$PAM/scripts/li_teaser.py" "$PAM/media" gb-outlook "$G" "$D"
+          python "$PAM/scripts/li_teaser.py" "$PAM/media" gb-outlook "$G" "$D" || { echo "::warning::teaser failed"; rm -f "$PAM/media/li-gb-outlook-$D.gif"; }   # never leave an older attempt's teaser
           cd "$PAM"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "media/li-gb-outlook-$D.gif"
+          git add -A media
           if git diff --staged --quiet; then echo "teaser unchanged"; exit 0; fi
           git commit -q -m "media: LinkedIn teaser GIF gb-outlook $D"
           for i in 1 2 3; do git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
