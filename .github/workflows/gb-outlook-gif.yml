@@ -66,6 +66,7 @@ jobs:
       # every attempt. Built here because the site clip reaches pa-media only after the post is out. It never blocks the
       # GIF or the post: no teaser = the publisher posts the normal version.
       - name: LinkedIn teaser
+        if: false   # blurred GIFs are off (Ali, 27 Dec 2026: "blur kalksın")
         continue-on-error: true
         env:
           SITE_TOKEN: ${{ secrets.SITE_TOKEN }}

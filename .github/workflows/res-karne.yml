@@ -117,6 +117,7 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse "https://x-access-token:${SITE_TOKEN}@github.com/alibingul-dev/pa-media.git" "$PAM"
           git -C "$PAM" sparse-checkout set --no-cone '/res/' '/media/res-*'   # only this series' files are downloaded
           mkdir -p "$PAM/media" "$PAM/res"
+          rm -f "$PAM"/media/res-*.gif; cp "media/res-$D.gif" "$PAM/media/res-$D.gif"   # open GIF for LinkedIn, newest day only (Ali, 27 Dec 2026: no blur)
           for L in "" "-tr"; do
             G="media/res-$D$L.gif"; M="$PAM/media/res-$D$L.mp4"; J="$PAM/media/res-$D$L.jpg"
             ffmpeg -loglevel error -y -i "$G" -movflags +faststart -pix_fmt yuv420p -vf "fps=10,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 26 -preset slow "$M"
